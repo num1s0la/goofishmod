@@ -16,6 +16,7 @@ public class Hook implements IXposedHookLoadPackage {
     static final boolean MARK_TITLES = false;
     static final String TITLE_MARK = "🔓BL/ROOT ";
     static final boolean FALLBACK_TITLE = true;
+    static final boolean DEBUG_HIT = true;   // показывать найденное слово в уведомлении
     static boolean SHOWN;
 
     static java.lang.ref.WeakReference<android.app.Activity> CUR;
@@ -55,8 +56,6 @@ public class Hook implements IXposedHookLoadPackage {
                             SHOWN = true;
                             android.widget.Toast.makeText(act, "BLFlag: модуль активен", android.widget.Toast.LENGTH_LONG).show();
                         }
-                        XposedBridge.log("[BLFlag] activity " + act.getClass().getName() + " " + act.getIntent()
-                            + " " + (act.getIntent() == null ? "" : act.getIntent().getExtras()));
                         attachCopyButton(act);
                     } catch (Throwable ignore) {}
                 }
@@ -76,13 +75,7 @@ public class Hook implements IXposedHookLoadPackage {
                             try { api = String.valueOf(XposedHelpers.callMethod(p.thisObject, "getApi")); } catch (Throwable ignore) {}
                             byte[] out = process(orig);
                             CACHE.put(p.thisObject, out);
-                            if (orig[0] == '{') {
-                                String text = new String(orig, StandardCharsets.UTF_8);
-                                notifyIfDetail(api, text);
-                            }
-                            XposedBridge.log("[BLFlag] mtop api=" + api + " len=" + orig.length
-                                + " changed=" + (out != orig)
-                                + " head=" + new String(orig, 0, Math.min(150, orig.length), StandardCharsets.UTF_8));
+                            if (orig[0] == '{') notifyIfDetail(api, new String(orig, StandardCharsets.UTF_8));
                             p.setResult(out);
                         } catch (Throwable t) { XposedBridge.log("[BLFlag] " + t); }
                     }
@@ -93,20 +86,20 @@ public class Hook implements IXposedHookLoadPackage {
         }
     }
 
-    /** Если открыт экран товара и в ответе есть нужные слова -> уведомление. */
+    /** Экран товара открыт, в ответе есть его номер и нужные слова -> уведомление. */
     static void notifyIfDetail(String api, String text) {
         final android.app.Activity a = CUR == null ? null : CUR.get();
         if (a == null) return;
-        String hit = firstHit(text);
-        if (hit == null) return;
         String id = findItemId(a);
-        if (id == null) return;
-        if (!(text.contains(id) || api.toLowerCase(Locale.ROOT).contains("detail"))) return;
+        if (id == null || !text.contains(id)) return;
+        String hit = firstHit(valuesText(text));
+        if (hit == null) return;
         if (!SHOWN_IDS.add(id)) return;
         XposedBridge.log("[BLFlag] hit=" + hit + " id=" + id + " api=" + api);
+        final String msg = "bootloader unlocked 🔓" + (DEBUG_HIT ? "\n[" + hit + "]" : "");
         new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
             @Override public void run() {
-                android.widget.Toast.makeText(a, "bootloader unlocked 🔓", android.widget.Toast.LENGTH_LONG).show();
+                android.widget.Toast.makeText(a, msg, android.widget.Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -114,7 +107,7 @@ public class Hook implements IXposedHookLoadPackage {
     static byte[] process(byte[] raw) throws Exception {
         if (raw[0] != '{') return raw;
         String s = new String(raw, StandardCharsets.UTF_8);
-        if (firstHit(s) == null) return raw;
+        if (firstHit(valuesText(s)) == null) return raw;
         JSONObject root = new JSONObject(s);
         boolean[] changed = {false};
         walk(root, changed);
@@ -142,7 +135,7 @@ public class Hook implements IXposedHookLoadPackage {
                 for (String k : TITLE_KEYS) if (o.opt(k) instanceof String) { tk = k; break; }
                 if (tk != null) {
                     StringBuilder sb = new StringBuilder();
-                    collect(o, sb, 0);
+                    collectVals(o, sb, 0);
                     if (firstHit(sb.toString()) != null) {
                         boolean done = markPrice(o, 0);
                         if (MARK_TITLES || (!done && FALLBACK_TITLE)) {
@@ -160,15 +153,33 @@ public class Hook implements IXposedHookLoadPackage {
         return consumed;
     }
 
-    static void collect(Object n, StringBuilder sb, int depth) {
-        if (depth > 6 || sb.length() > 20000) return;
-        if (n instanceof String) sb.append((String) n).append('\n');
-        else if (n instanceof JSONObject) {
+    /** Текст всех строковых значений JSON (без ключей и без ссылок). */
+    static String valuesText(String json) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            collectVals(new JSONObject(json), sb, 0);
+            return sb.toString();
+        } catch (Throwable t) { return ""; }
+    }
+
+    static void collectVals(Object n, StringBuilder sb, int depth) {
+        if (depth > 8 || sb.length() > 60000) return;
+        if (n instanceof String) {
+            String s = (String) n;
+            if (s.length() > 1 && (s.charAt(0) == '{' || s.charAt(0) == '[')) {
+                try {
+                    collectVals(s.charAt(0) == '{' ? new JSONObject(s) : new JSONArray(s), sb, depth + 1);
+                } catch (Throwable ignore) {}
+                return;
+            }
+            if (s.contains("://") && s.length() < 500) return;
+            sb.append(s).append('\n');
+        } else if (n instanceof JSONObject) {
             JSONObject o = (JSONObject) n; Iterator<String> it = o.keys();
-            while (it.hasNext()) collect(o.opt(it.next()), sb, depth + 1);
+            while (it.hasNext()) collectVals(o.opt(it.next()), sb, depth + 1);
         } else if (n instanceof JSONArray) {
             JSONArray a = (JSONArray) n;
-            for (int i = 0; i < a.length(); i++) collect(a.opt(i), sb, depth + 1);
+            for (int i = 0; i < a.length(); i++) collectVals(a.opt(i), sb, depth + 1);
         }
     }
 
@@ -214,7 +225,6 @@ public class Hook implements IXposedHookLoadPackage {
         return false;
     }
 
-    /** Первое найденное слово (без отрицания рядом) или null. */
     static String firstHit(String text) {
         String t = text.toLowerCase(Locale.ROOT);
         for (Pattern p : RX) {
@@ -273,8 +283,8 @@ public class Hook implements IXposedHookLoadPackage {
         float d = a.getResources().getDisplayMetrics().density;
         android.widget.FrameLayout.LayoutParams lp =
             new android.widget.FrameLayout.LayoutParams((int) (44 * d), (int) (44 * d),
-                android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
-        lp.rightMargin = (int) (8 * d);
+                android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = (int) (30 * d);
         root.addView(tv, lp);
     }
 }
