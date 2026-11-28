@@ -284,7 +284,7 @@ public class Hook implements IXposedHookLoadPackage {
         android.widget.FrameLayout.LayoutParams lp =
             new android.widget.FrameLayout.LayoutParams((int) (44 * d), (int) (44 * d),
                 android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
-        lp.bottomMargin = (int) (14 * d);
+        lp.bottomMargin = (int) (22 * d);
         root.addView(tv, lp);
     }
 }
