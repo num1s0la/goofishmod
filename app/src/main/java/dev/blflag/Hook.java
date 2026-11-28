@@ -20,7 +20,7 @@ public class Hook implements IXposedHookLoadPackage {
     static boolean SHOWN;
 
     static java.lang.ref.WeakReference<android.app.Activity> CUR;
-    static final Set<String> SHOWN_IDS = Collections.synchronizedSet(new HashSet<String>());
+    static final Map<String, Long> LAST = Collections.synchronizedMap(new HashMap<String, Long>());
 
     static final String[] PATTERNS = {
         "unlock(ed)?\\s*(the\\s*)?(bootloader|bl)\\b", "bootloader\\s*unlock(ed)?", "\\bunlocked\\s*bl\\b",
@@ -95,7 +95,10 @@ public class Hook implements IXposedHookLoadPackage {
         if (id == null || !text.contains(id)) return;
         String hit = firstHit(valuesText(text));
         if (hit == null) return;
-        if (!SHOWN_IDS.add(id)) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        Long prev = LAST.get(id);
+        if (prev != null && now - prev < 3000) return;   // защита от дублей
+        LAST.put(id, now);
         XposedBridge.log("[BLFlag] hit=" + hit + " id=" + id + " api=" + api);
         final String msg = "bootloader unlocked 🔓" + (DEBUG_HIT ? "\n[" + hit + "]" : "");
         new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
