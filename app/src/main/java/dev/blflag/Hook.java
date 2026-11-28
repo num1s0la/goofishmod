@@ -18,6 +18,9 @@ public class Hook implements IXposedHookLoadPackage {
     static final boolean FALLBACK_TITLE = true;
     static boolean SHOWN;
 
+    static java.lang.ref.WeakReference<android.app.Activity> CUR;
+    static final Set<String> SHOWN_IDS = Collections.synchronizedSet(new HashSet<String>());
+
     static final String[] PATTERNS = {
         "unlock(ed)?\\s*(the\\s*)?(bootloader|bl)\\b", "bootloader\\s*unlock(ed)?", "\\bunlocked\\s*bl\\b",
         "\\bbl\\s*unlock(ed)?\\b", "oem\\s*unlock", "\\broot(ed)?\\b", "custom\\s*rom", "custom\\s*firmware",
@@ -47,6 +50,7 @@ public class Hook implements IXposedHookLoadPackage {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     try {
                         android.app.Activity act = (android.app.Activity) p.thisObject;
+                        CUR = new java.lang.ref.WeakReference<>(act);
                         if (!SHOWN) {
                             SHOWN = true;
                             android.widget.Toast.makeText(act, "BLFlag: модуль активен", android.widget.Toast.LENGTH_LONG).show();
@@ -68,10 +72,14 @@ public class Hook implements IXposedHookLoadPackage {
                             if (orig == null || orig.length < 2) return;
                             byte[] cached = CACHE.get(p.thisObject);
                             if (cached != null) { p.setResult(cached); return; }
-                            byte[] out = process(orig);
-                            CACHE.put(p.thisObject, out);
                             String api = "?";
                             try { api = String.valueOf(XposedHelpers.callMethod(p.thisObject, "getApi")); } catch (Throwable ignore) {}
+                            byte[] out = process(orig);
+                            CACHE.put(p.thisObject, out);
+                            if (orig[0] == '{') {
+                                String text = new String(orig, StandardCharsets.UTF_8);
+                                notifyIfDetail(api, text);
+                            }
                             XposedBridge.log("[BLFlag] mtop api=" + api + " len=" + orig.length
                                 + " changed=" + (out != orig)
                                 + " head=" + new String(orig, 0, Math.min(150, orig.length), StandardCharsets.UTF_8));
@@ -85,10 +93,28 @@ public class Hook implements IXposedHookLoadPackage {
         }
     }
 
+    /** Если открыт экран товара и в ответе есть нужные слова -> уведомление. */
+    static void notifyIfDetail(String api, String text) {
+        final android.app.Activity a = CUR == null ? null : CUR.get();
+        if (a == null) return;
+        String hit = firstHit(text);
+        if (hit == null) return;
+        String id = findItemId(a);
+        if (id == null) return;
+        if (!(text.contains(id) || api.toLowerCase(Locale.ROOT).contains("detail"))) return;
+        if (!SHOWN_IDS.add(id)) return;
+        XposedBridge.log("[BLFlag] hit=" + hit + " id=" + id + " api=" + api);
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+            @Override public void run() {
+                android.widget.Toast.makeText(a, "bootloader unlocked 🔓", android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
     static byte[] process(byte[] raw) throws Exception {
         if (raw[0] != '{') return raw;
         String s = new String(raw, StandardCharsets.UTF_8);
-        if (!anyMatch(s)) return raw;
+        if (firstHit(s) == null) return raw;
         JSONObject root = new JSONObject(s);
         boolean[] changed = {false};
         walk(root, changed);
@@ -117,7 +143,7 @@ public class Hook implements IXposedHookLoadPackage {
                 if (tk != null) {
                     StringBuilder sb = new StringBuilder();
                     collect(o, sb, 0);
-                    if (anyMatch(sb.toString())) {
+                    if (firstHit(sb.toString()) != null) {
                         boolean done = markPrice(o, 0);
                         if (MARK_TITLES || (!done && FALLBACK_TITLE)) {
                             String title = o.optString(tk);
@@ -188,17 +214,18 @@ public class Hook implements IXposedHookLoadPackage {
         return false;
     }
 
-    static boolean anyMatch(String text) {
+    /** Первое найденное слово (без отрицания рядом) или null. */
+    static String firstHit(String text) {
         String t = text.toLowerCase(Locale.ROOT);
         for (Pattern p : RX) {
             java.util.regex.Matcher m = p.matcher(t);
             while (m.find()) {
                 String before = t.substring(Math.max(0, m.start() - 6), m.start());
                 if (NEG_RX.matcher(before).find()) continue;
-                return true;
+                return m.group();
             }
         }
-        return false;
+        return null;
     }
 
     static final String LINK = "https://www.goofish.com/item?id=";
