@@ -16,7 +16,7 @@ public class Hook implements IXposedHookLoadPackage {
     static final boolean MARK_TITLES = false;
     static final String TITLE_MARK = "🔓BL/ROOT ";
     static final boolean FALLBACK_TITLE = true;
-    static final boolean DEBUG_HIT = true;   // показывать найденное слово в уведомлении
+    static final boolean DEBUG_HIT = true;     // показывать найденное слово в уведомлении
     static boolean SHOWN;
 
     static java.lang.ref.WeakReference<android.app.Activity> CUR;
@@ -26,6 +26,7 @@ public class Hook implements IXposedHookLoadPackage {
         "unlock(ed)?\\s*(the\\s*)?(bootloader|bl)\\b", "bootloader\\s*unlock(ed)?", "\\bunlocked\\s*bl\\b",
         "\\bbl\\s*unlock(ed)?\\b", "oem\\s*unlock", "\\broot(ed)?\\b", "custom\\s*rom", "custom\\s*firmware",
         "\\b(magisk|kernelsu|ksu|apatch|lsposed|twrp|fastboot|lineage(os)?|crdroid|pixel\\s*experience|evolution\\s*x)\\b",
+        "(re)?suki\\s*su", "baka\\s*su", "ksu\\s*next", "rekernelsu",
         "flash(ed)?\\s*(rom|firmware)", "aosp\\s*rom",
         "已?解\\s*bl", "bl\\s*已?解", "解\\s*锁\\s*bl", "bl\\s*解\\s*锁", "已解\\s*(bootloader)?\\s*锁", "解bl锁", "bl锁已解",
         "不锁\\s*bl", "已?root", "root\\s*权限", "获取root", "超级用户", "面具", "刷机", "已刷", "第三方\\s*rom", "第三方系统",
@@ -153,7 +154,6 @@ public class Hook implements IXposedHookLoadPackage {
         return consumed;
     }
 
-    /** Текст всех строковых значений JSON (без ключей и без ссылок). */
     static String valuesText(String json) {
         try {
             StringBuilder sb = new StringBuilder();
@@ -284,7 +284,7 @@ public class Hook implements IXposedHookLoadPackage {
         android.widget.FrameLayout.LayoutParams lp =
             new android.widget.FrameLayout.LayoutParams((int) (44 * d), (int) (44 * d),
                 android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
-        lp.bottomMargin = (int) (30 * d);
+        lp.bottomMargin = (int) (14 * d);
         root.addView(tv, lp);
     }
 }
